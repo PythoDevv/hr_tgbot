@@ -1,0 +1,6 @@
+aiogram==3.4.1
+asyncpg==0.29.0
+python-dotenv==1.0.0
+openpyxl==3.1.2
+phonenumbers==8.13.25
+pydantic==2.5.2
