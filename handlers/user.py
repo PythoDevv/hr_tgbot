@@ -184,8 +184,7 @@ async def process_salary(message: Message, state: FSMContext):
         await state.update_data(expected_salary=validated_salary)
         await message.answer(
             "1️⃣2️⃣ Rasm yuborishingiz ixtiyoriy.\n"
-            "Agar rasm yubormoqchi bo'lsangiz, yuboring. Aks holda 'Tashlab ketish' tugmasini bosing.",
-            reply_markup=get_image_skip_keyboard()
+            "Agar rasm yubormoqchi bo'lsangiz, yuboring. Aks holda 'Tashlab ketish' tugmasini bosing."
         )
         await state.set_state(ApplicationStates.waiting_for_image)
     except Exception as e:
@@ -209,9 +208,9 @@ async def skip_image_callback(callback: CallbackQuery, state: FSMContext):
 @router.message(ApplicationStates.waiting_for_image)
 async def handle_image_text(message: Message, state: FSMContext):
     """Handle text messages in image state - treat as skip"""
-    await state.update_data(image_path=None)
-    await message.answer("Rasm tashlab ketildi.")
-    await show_application_summary(message, state)
+    # await state.update_data(image_path=None)
+    await message.answer("Rasm yuborish majburiy.Iltimos rasmingizni yuboring")
+    # await show_application_summary(message, state)
 
 async def show_application_summary(message: Message, state: FSMContext):
     data = await state.get_data()
