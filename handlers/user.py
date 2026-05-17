@@ -1,5 +1,5 @@
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, ReplyKeyboardRemove
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -100,6 +100,10 @@ async def start_application(message: Message, state: FSMContext):
         )
         return
 
+    await message.answer(
+        "📝 Ariza topshirish boshlandi.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
     await message.answer(
         "Quyidagi o'zingizga mos ish o'rinlaridan birini tanlang va kerakli formani to'ldiring.",
         reply_markup=get_positions_inline_keyboard(positions),
@@ -342,7 +346,13 @@ async def confirm_application(callback: CallbackQuery, state: FSMContext):
             "🎉 Sizning arizangiz ko'rib chiqilmoqda."
         )
 
-        await send_application_to_groups(callback.bot, application)
+        await send_application_to_groups(
+            callback.bot, application, callback.from_user.username
+        )
+
+        await callback.message.answer(
+            "Asosiy menyu:", reply_markup=get_main_menu_keyboard()
+        )
 
     except Exception as e:
         print(f"Error in confirm_application: {e}")
@@ -358,9 +368,9 @@ async def confirm_application(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "cancel_application")
 async def cancel_application(callback: CallbackQuery, state: FSMContext):
-    await callback.message.edit_text(
-        "❌ Ariza bekor qilindi.\n\n"
-        "Qaytadan boshlash uchun /start buyrug'ini yuboring."
+    await callback.message.edit_text("❌ Ariza bekor qilindi.")
+    await callback.message.answer(
+        "Asosiy menyu:", reply_markup=get_main_menu_keyboard()
     )
     await state.clear()
     await callback.answer()
@@ -368,7 +378,7 @@ async def cancel_application(callback: CallbackQuery, state: FSMContext):
 
 # ── Send to groups ────────────────────────────────────────────────────────────
 
-async def send_application_to_groups(bot, application):
+async def send_application_to_groups(bot, application, username=None):
     """Send new application to all configured groups."""
     try:
         groups = await db.execute_with_retry(
@@ -380,10 +390,12 @@ async def send_application_to_groups(bot, application):
             return
 
         has_car_text = "Ha" if application['has_car'] else "Yo'q"
+        username_text = f"@{username}" if username else "yo'q"
 
         message_text = (
             f"<b>Yangi ariza!</b>\n\n"
             f"💼 Ish o'rni: {application.get('desired_position') or '—'}\n\n"
+            f"🔗 Username: {username_text}\n\n"
             f"👤 Ism Familiya: {application['full_name']}\n\n"
             f"📅 Tug'ilgan sana: {application['birth_date']}\n\n"
             f"📍 Manzil: {application['address']}\n\n"
