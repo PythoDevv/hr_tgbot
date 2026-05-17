@@ -169,6 +169,18 @@ class Database:
         """
         await self.execute(sql, execute=True)
 
+    # Positions table
+    async def create_table_positions(self):
+        sql = """
+        CREATE TABLE IF NOT EXISTS positions (
+            id SERIAL PRIMARY KEY,
+            name TEXT NOT NULL,
+            is_active BOOLEAN DEFAULT TRUE,
+            created_at TIMESTAMP DEFAULT NOW()
+        );
+        """
+        await self.execute(sql, execute=True)
+
     # Applications table
     async def create_table_applications(self):
         sql = """
@@ -178,16 +190,19 @@ class Database:
             telegram_id BIGINT NOT NULL,
             full_name VARCHAR(255) NOT NULL,
             birth_date VARCHAR(50) NOT NULL,
-            profession VARCHAR(255) NOT NULL,
+            profession VARCHAR(255),
             address TEXT NOT NULL,
             phone_number VARCHAR(20) NOT NULL,
             has_car BOOLEAN DEFAULT FALSE,
             previous_work TEXT NULL,
-            education VARCHAR(255) NOT NULL,
-            has_conviction BOOLEAN DEFAULT FALSE,
-            is_married BOOLEAN DEFAULT FALSE,
+            education VARCHAR(255),
+            has_conviction BOOLEAN,
+            is_married BOOLEAN,
             expected_salary VARCHAR(100) NOT NULL,
             image_path VARCHAR(500) NULL,
+            desired_position TEXT,
+            experience TEXT,
+            planned_duration TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS idx_applications_user_id ON applications(user_id);
@@ -195,6 +210,36 @@ class Database:
         CREATE INDEX IF NOT EXISTS idx_applications_created_at ON applications(created_at);
         """
         await self.execute(sql, execute=True)
+
+    async def migrate_applications_table(self):
+        """Idempotent migration: drop NOT NULL on legacy columns, add new columns."""
+        migrations = [
+            "ALTER TABLE applications ALTER COLUMN profession DROP NOT NULL",
+            "ALTER TABLE applications ALTER COLUMN education DROP NOT NULL",
+            "ALTER TABLE applications ALTER COLUMN has_conviction DROP NOT NULL",
+            "ALTER TABLE applications ALTER COLUMN is_married DROP NOT NULL",
+            "ALTER TABLE applications ALTER COLUMN image_path DROP NOT NULL",
+        ]
+        new_columns = [
+            ("desired_position", "TEXT"),
+            ("experience", "TEXT"),
+            ("planned_duration", "TEXT"),
+        ]
+        async with self.get_connection() as conn:
+            # Drop NOT NULL constraints — ignore if column doesn't have the constraint
+            for sql in migrations:
+                try:
+                    await conn.execute(sql)
+                except Exception:
+                    pass
+            # Add new columns if not exist
+            for col_name, col_type in new_columns:
+                try:
+                    await conn.execute(
+                        f"ALTER TABLE applications ADD COLUMN IF NOT EXISTS {col_name} {col_type}"
+                    )
+                except Exception:
+                    pass
 
     # User methods
     async def add_user(self, telegram_id, username=None, first_name=None, last_name=None):
@@ -258,20 +303,42 @@ class Database:
         sql = "DELETE FROM groups WHERE telegram_id=$1"
         return await self.execute(sql, telegram_id, execute=True)
 
-    # Application methods
-    async def add_application(self, user_id, telegram_id, full_name, birth_date, profession, 
-                            address, phone_number, has_car, previous_work, education, 
-                            has_conviction, is_married, expected_salary, image_path=None):
+    # Position methods
+    async def add_position(self, name: str):
         sql = """
-        INSERT INTO applications (user_id, telegram_id, full_name, birth_date, profession, 
-                                address, phone_number, has_car, previous_work, education, 
-                                has_conviction, is_married, expected_salary, image_path) 
-        VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) 
+        INSERT INTO positions (name) VALUES ($1) RETURNING *
+        """
+        return await self.execute(sql, name, fetchrow=True)
+
+    async def get_positions(self, active_only: bool = True):
+        if active_only:
+            sql = "SELECT * FROM positions WHERE is_active = TRUE ORDER BY created_at DESC"
+        else:
+            sql = "SELECT * FROM positions ORDER BY created_at DESC"
+        return await self.execute(sql, fetch=True)
+
+    async def get_position_by_id(self, position_id: int):
+        sql = "SELECT * FROM positions WHERE id = $1"
+        return await self.execute(sql, position_id, fetchrow=True)
+
+    async def delete_position(self, position_id: int):
+        sql = "DELETE FROM positions WHERE id = $1"
+        return await self.execute(sql, position_id, execute=True)
+
+    # Application methods
+    async def add_application(self, user_id, telegram_id, full_name, birth_date,
+                              address, phone_number, has_car, expected_salary,
+                              desired_position=None, experience=None, planned_duration=None):
+        sql = """
+        INSERT INTO applications (user_id, telegram_id, full_name, birth_date,
+                                  address, phone_number, has_car, expected_salary,
+                                  desired_position, experience, planned_duration)
+        VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING *
         """
-        return await self.execute(sql, user_id, telegram_id, full_name, birth_date, profession,
-                                address, phone_number, has_car, previous_work, education,
-                                has_conviction, is_married, expected_salary, image_path, fetchrow=True)
+        return await self.execute(sql, user_id, telegram_id, full_name, birth_date,
+                                  address, phone_number, has_car, expected_salary,
+                                  desired_position, experience, planned_duration, fetchrow=True)
 
     async def get_application_by_id(self, application_id):
         sql = "SELECT * FROM applications WHERE id=$1"
@@ -329,15 +396,15 @@ class Database:
 
     async def search_applications(self, search_term):
         sql = """
-        SELECT * FROM applications 
-        WHERE full_name ILIKE $1 OR profession ILIKE $1 OR phone_number ILIKE $1
+        SELECT * FROM applications
+        WHERE full_name ILIKE $1 OR phone_number ILIKE $1 OR desired_position ILIKE $1
         ORDER BY created_at DESC
         """
         search_pattern = f"%{search_term}%"
         return await self.execute(sql, search_pattern, fetch=True)
 
     async def get_applications_by_profession(self, profession):
-        sql = "SELECT * FROM applications WHERE profession ILIKE $1 ORDER BY created_at DESC"
+        sql = "SELECT * FROM applications WHERE desired_position ILIKE $1 ORDER BY created_at DESC"
         search_pattern = f"%{profession}%"
         return await self.execute(sql, search_pattern, fetch=True)
 
@@ -347,12 +414,9 @@ class Database:
 
     async def get_application_stats(self):
         sql = """
-        SELECT 
+        SELECT
             COUNT(*) as total_applications,
-            COUNT(CASE WHEN has_car = true THEN 1 END) as with_car,
-            COUNT(CASE WHEN has_conviction = true THEN 1 END) as with_conviction,
-            COUNT(CASE WHEN is_married = true THEN 1 END) as married,
-            COUNT(CASE WHEN image_path IS NOT NULL THEN 1 END) as with_photo
+            COUNT(CASE WHEN has_car = true THEN 1 END) as with_car
         FROM applications
         """
         return await self.execute(sql, fetchrow=True)
@@ -384,11 +448,11 @@ class Database:
 
     async def get_profession_stats(self):
         sql = """
-        SELECT 
-            profession,
+        SELECT
+            desired_position,
             COUNT(*) as count
-        FROM applications 
-        GROUP BY profession
+        FROM applications
+        GROUP BY desired_position
         ORDER BY count DESC
         """
         return await self.execute(sql, fetch=True)
@@ -399,6 +463,8 @@ class Database:
         await self.create_table_admins()
         await self.create_table_groups()
         await self.create_table_applications()
+        await self.create_table_positions()
+        await self.migrate_applications_table()
         print("✅ All tables created successfully")
 
     async def get_admin_by_telegram_id(self, telegram_id: int):

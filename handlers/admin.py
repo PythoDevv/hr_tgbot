@@ -4,7 +4,11 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from database import db
-from keyboards import get_admin_menu_keyboard, get_admin_menu_inline_keyboard, get_admin_management_keyboard, get_group_management_keyboard
+from keyboards import (
+    get_admin_menu_keyboard, get_admin_menu_inline_keyboard,
+    get_admin_management_keyboard, get_group_management_keyboard,
+    get_position_management_keyboard,
+)
 from config import ADMIN_IDS
 import asyncio
 
@@ -16,6 +20,7 @@ class AdminStates(StatesGroup):
     waiting_for_group_id = State()
     waiting_for_group_name = State()
     waiting_for_message = State()
+    waiting_for_position_name = State()
 
 def is_admin(user_id: int) -> bool:
     # Check if user is in config ADMIN_IDS or is the default admin
@@ -305,6 +310,133 @@ async def list_groups(callback: CallbackQuery):
     except Exception as e:
         await callback.message.edit_text(f"❌ Xatolik: {str(e)}")
     
+    await callback.answer()
+
+@router.message(F.text == "💼 Ish o'rinlari")
+async def position_management(message: Message):
+    if not is_admin(message.from_user.id):
+        await message.answer("❌ Sizda admin huquqi yo'q!")
+        return
+    await message.answer(
+        "💼 Ish o'rinlari boshqaruvi",
+        reply_markup=get_position_management_keyboard()
+    )
+
+@router.callback_query(F.data == "position_management")
+async def position_management_callback(callback: CallbackQuery):
+    await callback.message.edit_text(
+        "💼 Ish o'rinlari bo'limi\n\n"
+        "Quyidagi amallardan birini tanlang:",
+        reply_markup=get_position_management_keyboard()
+    )
+    await callback.answer()
+
+@router.callback_query(F.data == "add_position")
+async def add_position_callback(callback: CallbackQuery, state: FSMContext):
+    await callback.message.edit_text(
+        "➕ Yangi ish o'rni qo'shish\n\n"
+        "Ish o'rnining nomini yuboring:"
+    )
+    await state.set_state(AdminStates.waiting_for_position_name)
+    await callback.answer()
+
+@router.message(AdminStates.waiting_for_position_name)
+async def process_position_name(message: Message, state: FSMContext):
+    position_name = message.text.strip()
+    if not position_name:
+        await message.answer("❌ Ish o'rni nomi bo'sh bo'lishi mumkin emas. Qaytadan kiriting:")
+        return
+    try:
+        position = await db.add_position(position_name)
+        if position:
+            await message.answer(
+                f"✅ Ish o'rni muvaffaqiyatli qo'shildi!\n"
+                f"Nomi: {position_name}",
+                reply_markup=get_position_management_keyboard()
+            )
+        else:
+            await message.answer("❌ Ish o'rni qo'shishda xatolik!")
+    except Exception as e:
+        await message.answer(f"❌ Xatolik yuz berdi: {e}")
+    await state.clear()
+
+@router.callback_query(F.data == "list_positions")
+async def list_positions(callback: CallbackQuery):
+    try:
+        positions = await db.get_positions(active_only=False)
+        if not positions:
+            await callback.message.edit_text(
+                "📋 Ish o'rinlari ro'yxati bo'sh",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🔙 Orqaga", callback_data="position_management")]
+                ])
+            )
+            await callback.answer()
+            return
+
+        pos_list = "📋 Ish o'rinlari ro'yxati:\n\n"
+        keyboard_buttons = []
+
+        for i, pos in enumerate(positions):
+            status = "✅" if pos['is_active'] else "❌"
+            pos_list += f"{i + 1}. {status} {pos['name']} (ID: {pos['id']})\n"
+            keyboard_buttons.append([
+                InlineKeyboardButton(
+                    text=f"🗑 {pos['name']}",
+                    callback_data=f"delete_position_{pos['id']}"
+                )
+            ])
+
+        keyboard_buttons.append([InlineKeyboardButton(text="🔙 Orqaga", callback_data="position_management")])
+        keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
+        await callback.message.edit_text(pos_list, reply_markup=keyboard)
+
+    except Exception as e:
+        await callback.message.edit_text(f"❌ Xatolik: {e}")
+
+    await callback.answer()
+
+@router.callback_query(F.data.startswith("delete_position_"))
+async def confirm_delete_position(callback: CallbackQuery):
+    position_id = int(callback.data.split("_")[2])
+    try:
+        position = await db.get_position_by_id(position_id)
+        if not position:
+            await callback.message.edit_text("❌ Ish o'rni topilmadi!")
+            await callback.answer()
+            return
+
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Ha", callback_data=f"confirm_delete_position_{position_id}")],
+            [InlineKeyboardButton(text="❌ Yo'q", callback_data="list_positions")]
+        ])
+        await callback.message.edit_text(
+            f"⚠️ Ish o'rnini o'chirishni tasdiqlaysizmi?\n\n"
+            f"💼 Nom: {position['name']}\n\n"
+            f"Bu amalni qaytarib bo'lmaydi!",
+            reply_markup=keyboard
+        )
+    except Exception as e:
+        await callback.message.edit_text(f"❌ Xatolik: {e}")
+    await callback.answer()
+
+@router.callback_query(F.data.startswith("confirm_delete_position_"))
+async def delete_position_confirmed(callback: CallbackQuery):
+    position_id = int(callback.data.split("_")[3])
+    try:
+        position = await db.get_position_by_id(position_id)
+        if not position:
+            await callback.message.edit_text("❌ Ish o'rni topilmadi!")
+            await callback.answer()
+            return
+
+        position_name = position['name']
+        await db.delete_position(position_id)
+        await callback.message.edit_text(
+            f"✅ Ish o'rni '{position_name}' muvaffaqiyatli o'chirildi!"
+        )
+    except Exception as e:
+        await callback.message.edit_text(f"❌ Xatolik: {e}")
     await callback.answer()
 
 @router.message(F.text == "📤 Xabar yuborish")
@@ -649,10 +781,13 @@ async def send_message_callback(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "download_excel")
 async def download_excel_callback(callback: CallbackQuery):
-    await download_excel(callback.message)
+    # Delegate to excel handler via message text trigger simulation
+    # Re-use the stats message object so send_document works
+    from handlers.excel import download_excel as do_excel
+    await do_excel(callback.message)
     await callback.answer()
 
 @router.callback_query(F.data == "view_stats")
 async def view_stats_callback(callback: CallbackQuery):
-    await view_stats(callback.message)
+    await show_applications_stats(callback.message)
     await callback.answer()

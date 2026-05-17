@@ -5,317 +5,356 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from database import db
 from keyboards import (
-    get_main_menu_keyboard, get_application_keyboard, get_conviction_keyboard,
-    get_marriage_keyboard, get_confirm_keyboard, get_cancel_keyboard, get_image_skip_keyboard
+    get_main_menu_keyboard, get_application_keyboard,
+    get_confirm_keyboard, get_cancel_keyboard,
+    get_positions_inline_keyboard,
 )
-from models import ApplicationData, validate_full_name_field, validate_birth_date_field, validate_phone_number_field, validate_expected_salary_field
-import asyncio
+from models import (
+    ApplicationData,
+    validate_full_name_field,
+    validate_birth_date_field,
+    validate_phone_number_field,
+    validate_expected_salary_field,
+)
 
 router = Router()
 
+
 class ApplicationStates(StatesGroup):
+    waiting_for_position = State()
     waiting_for_full_name = State()
     waiting_for_birth_date = State()
-    waiting_for_profession = State()
     waiting_for_address = State()
-    waiting_for_phone = State()
-    waiting_for_car = State()
-    waiting_for_previous_work = State()
-    waiting_for_education = State()
-    waiting_for_conviction = State()
-    waiting_for_marriage = State()
+    waiting_for_experience = State()
     waiting_for_salary = State()
-    waiting_for_image = State()
+    waiting_for_car = State()
+    waiting_for_planned_duration = State()
+    waiting_for_phone = State()
+
+
+# ── /start ────────────────────────────────────────────────────────────────────
 
 @router.message(Command("start"))
 async def start_command(message: Message, state: FSMContext):
     await state.clear()
-    
-    # Add user to database with proper error handling
+
     try:
-        user = await db.add_user(
+        await db.add_user(
             telegram_id=message.from_user.id,
             username=message.from_user.username,
             first_name=message.from_user.first_name,
-            last_name=message.from_user.last_name
+            last_name=message.from_user.last_name,
         )
-        if user:
-            print(f"✅ User added/updated: {user['first_name']} {user['last_name']}")
     except Exception as e:
-        print(f"❌ Error adding user: {e}")
-        # Continue with welcome message even if user creation fails
-    
+        print(f"Error adding user: {e}")
+
     await message.answer(
-        "👋 Salom! HR botiga xush kelibsiz!\n\n"
-        "Bu bot orqali ishga ariza berishingiz mumkin.\n\n"
-        "Boshlash uchun quyidagi tugmalardan birini tanlang:",
-        reply_markup=get_main_menu_keyboard()
+        "Assalomu alaykum, hurmatli nomzod!\n\n"
+        "Bizning <b>CERDUS MEBEL</b> jamoasiga qiziqish bildirganingiz uchun rahmat.\n\n"
+        "Iltimos, quyidagi qisqa so'rovnomani diqqat bilan to'ldiring.\n\n"
+        "Siz haqingizdagi ma'lumotlar bizga <b>sizga mos ish o'rnini taklif</b> qilishda yordam beradi.\n\n"
+        "<b>Bot bergan savollarga javob bering.</b>\n"
+        "• ⏱ So'rovnoma taxminan <b>3–5 daqiqa</b> vaqt oladi.\n\n"
+        "<i>Rahmat!</i>",
+        reply_markup=get_main_menu_keyboard(),
     )
+
+
+# ── Info ──────────────────────────────────────────────────────────────────────
 
 @router.message(F.text == "ℹ️ Ma'lumot")
 async def info_command(message: Message):
     await message.answer(
         "ℹ️ Bot haqida ma'lumot:\n\n"
-        "Bu bot orqali siz ishga ariza berishingiz mumkin.\n"
+        "Bu bot orqali <b>CERDUS MEBEL</b> zavodigа ishga ariza berishingiz mumkin.\n"
         "Ariza berish uchun quyidagi ma'lumotlar kerak bo'ladi:\n\n"
-        "• Ism va familiya\n"
+        "• Ish o'rni (tanlash)\n"
+        "• Ism familiya\n"
         "• Tug'ilgan sana\n"
-        "• Kasb\n"
-        "• Manzil\n"
-        "• Telefon raqami\n"
+        "• Yashash manzili\n"
+        "• Sohada tajriba\n"
+        "• Kutilayotgan oylik maosh\n"
         "• Shaxsiy avtomobil bor-yo'qligi\n"
-        "• Oldingi ish joyi\n"
-        "• Ma'lumot\n"
-        "• Sudlanganlik haqida\n"
-        "• Oilalik holati\n"
-        "• Kutilayotgan maosh\n\n"
-        "Ariza berish uchun 'Ishga ariza berish' tugmasini bosing."
+        "• Fabrikada ishlash muddati\n"
+        "• Telefon raqami\n\n"
+        "Ariza berish uchun '📝 Ishga ariza berish' tugmasini bosing."
     )
+
+
+# ── Start application ─────────────────────────────────────────────────────────
 
 @router.message(F.text == "📝 Ishga ariza berish")
 async def start_application(message: Message, state: FSMContext):
     await state.clear()
+
+    try:
+        positions = await db.get_positions(active_only=True)
+    except Exception as e:
+        await message.answer(f"❌ Xatolik: {e}")
+        return
+
+    if not positions:
+        await message.answer(
+            "Hozircha bo'sh ish o'rinlari mavjud emas.\n"
+            "Iltimos, keyinroq qayta urinib ko'ring."
+        )
+        return
+
     await message.answer(
-        "📝 Ishga ariza berish\n\n"
-        "Ariza to'ldirish jarayonini boshlaymiz.\n\n"
-        "1️⃣ Ism va familiyangizni yuboring:",
-        reply_markup=get_cancel_keyboard()
+        "Quyidagi o'zingizga mos ish o'rinlaridan birini tanlang va kerakli formani to'ldiring.",
+        reply_markup=get_positions_inline_keyboard(positions),
+    )
+    await state.set_state(ApplicationStates.waiting_for_position)
+
+
+@router.callback_query(F.data.startswith("pos_"), ApplicationStates.waiting_for_position)
+async def process_position_selection(callback: CallbackQuery, state: FSMContext):
+    position_id = int(callback.data.split("_")[1])
+    try:
+        position = await db.get_position_by_id(position_id)
+    except Exception as e:
+        await callback.message.edit_text(f"❌ Xatolik: {e}")
+        await callback.answer()
+        return
+
+    if not position:
+        await callback.message.edit_text("❌ Bu ish o'rni topilmadi. Qaytadan urinib ko'ring.")
+        await callback.answer()
+        return
+
+    await state.update_data(desired_position=position['name'])
+    await callback.message.edit_text(
+        f"✅ Tanlangan ish o'rni: <b>{position['name']}</b>\n\n"
+        "1️⃣ Ism familiyangizni to'liq kiriting:\n"
+        "Masalan: Aliyev Ali Valijon o'g'li",
+        reply_markup=get_cancel_keyboard(),
     )
     await state.set_state(ApplicationStates.waiting_for_full_name)
+    await callback.answer()
+
+
+# ── Question 1: Full name ─────────────────────────────────────────────────────
 
 @router.message(ApplicationStates.waiting_for_full_name)
 async def process_full_name(message: Message, state: FSMContext):
     try:
-        # Validate name using individual validation function
-        validated_name = validate_full_name_field(message.text)
-        await state.update_data(full_name=validated_name)
-        await message.answer(
-            "2️⃣ Tug'ilgan sanangizni yuboring (DD.MM.YYYY formatida):\n"
-            "Masalan: 23.03.1999"
-        )
-        await state.set_state(ApplicationStates.waiting_for_birth_date)
+        validated = validate_full_name_field(message.text)
     except Exception as e:
-        await message.answer(f"❌ {str(e)}\n\nQaytadan ism va familiyangizni yuboring:")
+        await message.answer(f"❌ {e}\n\nQaytadan ism familiyangizni kiriting:")
+        return
+
+    await state.update_data(full_name=validated)
+    await message.answer(
+        "2️⃣ Tug'ilgan sanangizni to'liq kiriting:\n"
+        "Masalan: 15.03.1995 yil"
+    )
+    await state.set_state(ApplicationStates.waiting_for_birth_date)
+
+
+# ── Question 2: Birth date ────────────────────────────────────────────────────
 
 @router.message(ApplicationStates.waiting_for_birth_date)
 async def process_birth_date(message: Message, state: FSMContext):
     try:
-        # Validate birth date using individual validation function
-        validated_date = validate_birth_date_field(message.text)
-        await state.update_data(birth_date=validated_date)
-        await message.answer("3️⃣ Kasbingizni yuboring:")
-        await state.set_state(ApplicationStates.waiting_for_profession)
+        validated = validate_birth_date_field(message.text)
     except Exception as e:
-        await message.answer(f"❌ {str(e)}\n\nQaytadan tug'ilgan sanangizni yuboring (DD.MM.YYYY):")
+        await message.answer(f"❌ {e}\n\nQaytadan tug'ilgan sanangizni kiriting (DD.MM.YYYY):")
+        return
 
-@router.message(ApplicationStates.waiting_for_profession)
-async def process_profession(message: Message, state: FSMContext):
-    await state.update_data(profession=message.text)
-    await message.answer("4️⃣ Manzilingizni yuboring:")
+    await state.update_data(birth_date=validated)
+    await message.answer(
+        "3️⃣ Yashash manzilingizni to'liq kiriting:\n"
+        "Masalan: Toshkent shahar, Yunusobod tumani, Yangi hayot ko'chasi, 25-uy"
+    )
     await state.set_state(ApplicationStates.waiting_for_address)
+
+
+# ── Question 3: Address ───────────────────────────────────────────────────────
 
 @router.message(ApplicationStates.waiting_for_address)
 async def process_address(message: Message, state: FSMContext):
-    await state.update_data(address=message.text)
-    await message.answer("5️⃣ Telefon raqamingizni yuboring:\nMasalan: +998901234567, 998901234567, 901234567")
-    await state.set_state(ApplicationStates.waiting_for_phone)
-
-@router.message(ApplicationStates.waiting_for_phone)
-async def process_phone(message: Message, state: FSMContext):
-    try:
-        # Validate phone number using individual validation function
-        validated_phone = validate_phone_number_field(message.text)
-        await state.update_data(phone_number=validated_phone)
-        await message.answer(
-            "6️⃣ Shaxsiy avtomobilingiz bormi?",
-            reply_markup=get_application_keyboard()
-        )
-        await state.set_state(ApplicationStates.waiting_for_car)
-    except Exception as e:
-        await message.answer(f"❌ {str(e)}\n\nQaytadan telefon raqamingizni yuboring:")
-
-@router.callback_query(F.data.in_(["has_car_yes", "has_car_no"]))
-async def process_car(callback: CallbackQuery, state: FSMContext):
-    has_car = callback.data == "has_car_yes"
-    await state.update_data(has_car=has_car)
-    await callback.message.edit_text("7️⃣ Oldingi ish joyingiz va qancha u yerda ishlagansiz:")
-    await state.set_state(ApplicationStates.waiting_for_previous_work)
-    await callback.answer()
-
-@router.message(ApplicationStates.waiting_for_previous_work)
-async def process_previous_work(message: Message, state: FSMContext):
-    await state.update_data(previous_work=message.text)
-    await message.answer("8️⃣ Ma'lumotingizni yuboring:")
-    await state.set_state(ApplicationStates.waiting_for_education)
-
-@router.message(ApplicationStates.waiting_for_education)
-async def process_education(message: Message, state: FSMContext):
-    await state.update_data(education=message.text)
+    await state.update_data(address=message.text.strip())
     await message.answer(
-        "9️⃣ Sudlanganmisiz?",
-        reply_markup=get_conviction_keyboard()
+        "4️⃣ Shu sohada tajribangizni kiriting:\n"
+        "Aynan shu sohada va qancha vaqt ishlaganingizni yozing."
     )
-    await state.set_state(ApplicationStates.waiting_for_conviction)
+    await state.set_state(ApplicationStates.waiting_for_experience)
 
-@router.callback_query(F.data.in_(["conviction_yes", "conviction_no"]))
-async def process_conviction(callback: CallbackQuery, state: FSMContext):
-    has_conviction = callback.data == "conviction_yes"
-    await state.update_data(has_conviction=has_conviction)
-    await callback.message.edit_text(
-        "🔟 Oilalikmisiz?",
-        reply_markup=get_marriage_keyboard()
+
+# ── Question 4: Experience ────────────────────────────────────────────────────
+
+@router.message(ApplicationStates.waiting_for_experience)
+async def process_experience(message: Message, state: FSMContext):
+    await state.update_data(experience=message.text.strip())
+    await message.answer(
+        "5️⃣ Qancha oylik kutmoqdasiz?\n"
+        "Raqamda kiriting (so'm).\n"
+        "Masalan: 3000000"
     )
-    await state.set_state(ApplicationStates.waiting_for_marriage)
-    await callback.answer()
-
-@router.callback_query(F.data.in_(["married_yes", "married_no"]))
-async def process_marriage(callback: CallbackQuery, state: FSMContext):
-    is_married = callback.data == "married_yes"
-    await state.update_data(is_married=is_married)
-    await callback.message.edit_text("1️⃣1️⃣ Qancha maosh olishni xoxlaysiz?\nMasalan: 5,000,000-8,000,000\n\nFaqat raqamlar yuboring")
     await state.set_state(ApplicationStates.waiting_for_salary)
-    await callback.answer()
+
+
+# ── Question 5: Salary ────────────────────────────────────────────────────────
 
 @router.message(ApplicationStates.waiting_for_salary)
 async def process_salary(message: Message, state: FSMContext):
     try:
-        # Validate salary using individual validation function
-        validated_salary = validate_expected_salary_field(message.text)
-        await state.update_data(expected_salary=validated_salary)
-        await message.answer(
-            "1️⃣2️⃣ Rasm yuborishingiz ixtiyoriy.\n"
-            "Agar rasm yubormoqchi bo'lsangiz, yuboring. Aks holda 'Tashlab ketish' tugmasini bosing."
-        )
-        await state.set_state(ApplicationStates.waiting_for_image)
+        validated = validate_expected_salary_field(message.text)
     except Exception as e:
-        await message.answer(f"❌ {str(e)}\n\nQaytadan maosh miqdorini yuboring:")
+        await message.answer(f"❌ {e}\n\nQaytadan maosh miqdorini kiriting:")
+        return
 
-@router.message(ApplicationStates.waiting_for_image, F.photo)
-async def process_image(message: Message, state: FSMContext):
-    # Save image (in real implementation, save to file system)
-    photo = message.photo[-1]
-    file_id = photo.file_id
-    await state.update_data(image_path=file_id)
-    await show_application_summary(message, state)
+    await state.update_data(expected_salary=validated)
+    await message.answer(
+        "6️⃣ Shaxsiy avtomobilingiz bor yoki yo'qmi?\n"
+        "Faqat Ha yoki Yo'q deb javob bering.",
+        reply_markup=get_application_keyboard(),
+    )
+    await state.set_state(ApplicationStates.waiting_for_car)
 
-@router.callback_query(F.data == "skip_image")
-async def skip_image_callback(callback: CallbackQuery, state: FSMContext):
-    await state.update_data(image_path=None)
-    await callback.message.edit_text("Rasm tashlab ketildi.")
-    await show_application_summary(callback.message, state)
+
+# ── Question 6: Car (inline Ha/Yo'q) ─────────────────────────────────────────
+
+@router.callback_query(F.data.in_(["has_car_yes", "has_car_no"]), ApplicationStates.waiting_for_car)
+async def process_car(callback: CallbackQuery, state: FSMContext):
+    has_car = callback.data == "has_car_yes"
+    await state.update_data(has_car=has_car)
+    await callback.message.edit_text(
+        "7️⃣ Bizni fabrikada qancha vaqt ishlashni rejalashtiryapsiz?\n"
+        "Masalan: 1 yil, 2 yil, Uzoq muddat, va h.k."
+    )
+    await state.set_state(ApplicationStates.waiting_for_planned_duration)
     await callback.answer()
 
-@router.message(ApplicationStates.waiting_for_image)
-async def handle_image_text(message: Message, state: FSMContext):
-    """Handle text messages in image state - treat as skip"""
-    # await state.update_data(image_path=None)
-    await message.answer("Rasm yuborish majburiy.Iltimos rasmingizni yuboring")
-    # await show_application_summary(message, state)
+
+# ── Question 7: Planned duration ─────────────────────────────────────────────
+
+@router.message(ApplicationStates.waiting_for_planned_duration)
+async def process_planned_duration(message: Message, state: FSMContext):
+    await state.update_data(planned_duration=message.text.strip())
+    await message.answer(
+        "8️⃣ Telefon raqamingizni kiriting:\n"
+        "Masalan: +998901234567 yoki 901234567"
+    )
+    await state.set_state(ApplicationStates.waiting_for_phone)
+
+
+# ── Question 8: Phone number ──────────────────────────────────────────────────
+
+@router.message(ApplicationStates.waiting_for_phone)
+async def process_phone(message: Message, state: FSMContext):
+    try:
+        validated = validate_phone_number_field(message.text)
+    except Exception as e:
+        await message.answer(f"❌ {e}\n\nQaytadan telefon raqamingizni kiriting:")
+        return
+
+    await state.update_data(phone_number=validated)
+    await show_application_summary(message, state)
+
+
+# ── Summary ───────────────────────────────────────────────────────────────────
 
 async def show_application_summary(message: Message, state: FSMContext):
     data = await state.get_data()
-    
+
+    has_car_text = "Ha" if data.get("has_car") else "Yo'q"
+
     summary = "📋 Ariza ma'lumotlari:\n\n"
-    summary += f"👤 Ism Familyangiz: {data['full_name']}\n"
-    summary += f"📅 Tugulgan yilingiz: {data['birth_date']}\n"
-    summary += f"💼 Kasbingiz: {data['profession']}\n"
-    summary += f"📍 Manzilingiz: {data['address']}\n"
-    summary += f"📞 Telefon nomeringiz: {data['phone_number']}\n"
-    summary += f"🚗 Shaxsiy avtomobilingiz bormi?: {'Ha' if data['has_car'] else 'Yoq'}\n"
-    summary += f"🏢 Oldingi ish joyingiz: {data['previous_work']}\n"
-    summary += f"🎓 Malumotingiz: {data['education']}\n"
-    summary += f"⚖️ Sudlanganmisiz: {'Ha' if data['has_conviction'] else 'Yoq'}\n"
-    summary += f"💑 Oilalikmisiz: {'Ha' if data['is_married'] else 'Yoq'}\n"
-    summary += f"💰 Qancha maosh olishni xoxlaysiz: {data['expected_salary']}\n"
-    
-    if data.get('image_path'):
-        summary += f"📷 Rasm: Yuborilgan\n"
-    
+    summary += f"💼 Ish o'rni: {data.get('desired_position', '—')}\n"
+    summary += f"👤 Ism Familiya: {data.get('full_name', '—')}\n"
+    summary += f"📅 Tug'ilgan sana: {data.get('birth_date', '—')}\n"
+    summary += f"📍 Manzil: {data.get('address', '—')}\n"
+    summary += f"🏢 Tajriba: {data.get('experience', '—')}\n"
+    summary += f"💰 Kutilayotgan oylik: {data.get('expected_salary', '—')}\n"
+    summary += f"🚗 Shaxsiy avtomobil: {has_car_text}\n"
+    summary += f"⏳ Ishlash muddati: {data.get('planned_duration', '—')}\n"
+    summary += f"📞 Telefon: {data.get('phone_number', '—')}\n"
     summary += "\nArizani yuborishni tasdiqlaysizmi?"
-    
+
     await message.answer(summary, reply_markup=get_confirm_keyboard())
+
+
+# ── Confirm ───────────────────────────────────────────────────────────────────
 
 @router.callback_query(F.data == "confirm_application")
 async def confirm_application(callback: CallbackQuery, state: FSMContext):
     data = await state.get_data()
-    
+
     try:
-        # Final validation of complete application data
+        # Validate via pydantic model
         try:
             app_data = ApplicationData(
                 full_name=data['full_name'],
                 birth_date=data['birth_date'],
-                profession=data['profession'],
                 address=data['address'],
                 phone_number=data['phone_number'],
                 has_car=data['has_car'],
-                previous_work=data['previous_work'],
-                education=data['education'],
-                has_conviction=data['has_conviction'],
-                is_married=data['is_married'],
                 expected_salary=data['expected_salary'],
-                image_path=data.get('image_path')
+                desired_position=data.get('desired_position'),
+                experience=data.get('experience'),
+                planned_duration=data.get('planned_duration'),
             )
         except Exception as validation_error:
             await callback.message.edit_text(
-                f"❌ Ma'lumotlarda xatolik: {str(validation_error)}\n\n"
+                f"❌ Ma'lumotlarda xatolik: {validation_error}\n\n"
                 "Iltimos, qaytadan ariza to'ldiring."
             )
+            await state.clear()
+            await callback.answer()
             return
-        
-        # Get user with retry logic
+
+        # Ensure user exists
         user = await db.execute_with_retry(
-            "SELECT * FROM users WHERE telegram_id=$1", 
-            callback.from_user.id, 
-            fetchrow=True
+            "SELECT * FROM users WHERE telegram_id=$1",
+            callback.from_user.id,
+            fetchrow=True,
         )
-        
         if not user:
-            # Try to create user if not found
             user = await db.add_user(
                 telegram_id=callback.from_user.id,
                 username=callback.from_user.username,
                 first_name=callback.from_user.first_name,
-                last_name=callback.from_user.last_name
+                last_name=callback.from_user.last_name,
             )
-            
         if not user:
             await callback.message.edit_text("❌ Xatolik: Foydalanuvchi yaratilmadi!")
+            await callback.answer()
             return
-        
-        # Create application with retry logic using validated data
-        application = await db.execute_with_retry(
-            """
-            INSERT INTO applications (user_id, telegram_id, full_name, birth_date, profession, 
-                                    address, phone_number, has_car, previous_work, education, 
-                                    has_conviction, is_married, expected_salary, image_path) 
-            VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) 
-            RETURNING *
-            """,
-            user['id'], callback.from_user.id, app_data.full_name, app_data.birth_date, 
-            app_data.profession, app_data.address, app_data.phone_number, app_data.has_car, 
-            app_data.previous_work, app_data.education, app_data.has_conviction, 
-            app_data.is_married, app_data.expected_salary, app_data.image_path,
-            fetchrow=True
+
+        # Insert application
+        application = await db.add_application(
+            user_id=user['id'],
+            telegram_id=callback.from_user.id,
+            full_name=app_data.full_name,
+            birth_date=app_data.birth_date,
+            address=app_data.address,
+            phone_number=app_data.phone_number,
+            has_car=app_data.has_car,
+            expected_salary=app_data.expected_salary,
+            desired_position=app_data.desired_position,
+            experience=app_data.experience,
+            planned_duration=app_data.planned_duration,
         )
-        
+
         await callback.message.edit_text(
-            "✅ Arizangiz muvaffaqiyatli yuborildi!\n\n"
-            "Tez orada siz bilan bog'lanamiz."
+            "✅ Barcha ma'lumotlar qabul qilindi!\n"
+            "🎉 Sizning arizangiz ko'rib chiqilmoqda."
         )
-        
-        # Send notification to groups
+
         await send_application_to_groups(callback.bot, application)
-        
+
     except Exception as e:
-        print(f"❌ Error in confirm_application: {e}")
+        print(f"Error in confirm_application: {e}")
         await callback.message.edit_text(
-            "❌ Xatolik yuz berdi. Iltimos, qaytadan urinib ko'ring.\n\n"
-            "Agar muammo davom etsa, administrator bilan bog'laning."
+            "❌ Xatolik yuz berdi. Iltimos, qaytadan urinib ko'ring."
         )
-    
+
     await state.clear()
     await callback.answer()
+
+
+# ── Cancel ────────────────────────────────────────────────────────────────────
 
 @router.callback_query(F.data == "cancel_application")
 async def cancel_application(callback: CallbackQuery, state: FSMContext):
@@ -326,58 +365,44 @@ async def cancel_application(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     await callback.answer()
 
+
+# ── Send to groups ────────────────────────────────────────────────────────────
+
 async def send_application_to_groups(bot, application):
-    """Send application to all configured groups with improved error handling"""
+    """Send new application to all configured groups."""
     try:
-        # Get groups with retry logic
         groups = await db.execute_with_retry(
-            "SELECT * FROM groups ORDER BY created_at DESC", 
-            fetch=True
+            "SELECT * FROM groups ORDER BY created_at DESC",
+            fetch=True,
         )
-        
         if not groups:
-            print("⚠️ No groups configured for notifications")
+            print("No groups configured for notifications")
             return
-        
-        # Format the application message
-        message_text = f"Ism Familyangiz: {application['full_name']}\n\n"
-        message_text += f"Tugulgan yilingiz: {application['birth_date']}\n\n"
-        message_text += f"Kasbingiz: {application['profession']}\n\n"
-        message_text += f"Manzilingiz: {application['address']}\n\n"
-        message_text += f"Telefon nomeringiz: {application['phone_number']}\n\n"
-        message_text += f"Shaxsiy avtomobilingiz bormi?: {'Xa' if application['has_car'] else 'Yoq'}\n\n"
-        message_text += f"Oldingi ish joyingiz va qancha u yerda ishlagansiz: {application['previous_work']}\n\n"
-        message_text += f"Malumotingiz: {application['education']}\n\n"
-        message_text += f"Sudlanganmisiz: {'Xa' if application['has_conviction'] else 'Yoq'}\n\n"
-        message_text += f"Oilalikmisiz: {'Xa' if application['is_married'] else 'Yoq'}\n\n"
-        message_text += f"Qancha maosh olishni xoxlaysiz: {application['expected_salary']}"
-        
+
+        has_car_text = "Ha" if application['has_car'] else "Yo'q"
+
+        message_text = (
+            f"<b>Yangi ariza!</b>\n\n"
+            f"💼 Ish o'rni: {application.get('desired_position') or '—'}\n\n"
+            f"👤 Ism Familiya: {application['full_name']}\n\n"
+            f"📅 Tug'ilgan sana: {application['birth_date']}\n\n"
+            f"📍 Manzil: {application['address']}\n\n"
+            f"🏢 Tajriba: {application.get('experience') or '—'}\n\n"
+            f"💰 Kutilayotgan oylik: {application['expected_salary']}\n\n"
+            f"🚗 Shaxsiy avtomobil: {has_car_text}\n\n"
+            f"⏳ Ishlash muddati: {application.get('planned_duration') or '—'}\n\n"
+            f"📞 Telefon: {application['phone_number']}"
+        )
+
         success_count = 0
         for group in groups:
             try:
-                # If user has image, send photo with caption
-                if application['image_path']:
-                    try:
-                        await bot.send_photo(
-                            chat_id=group['telegram_id'], 
-                            photo=application['image_path'],
-                            caption=message_text
-                        )
-                    except Exception as e:
-                        print(f"⚠️ Could not send image to group {group['telegram_id']}: {e}")
-                        # Fallback to text only
-                        await bot.send_message(group['telegram_id'], message_text)
-                else:
-                    # Send text only if no image
-                    await bot.send_message(group['telegram_id'], message_text)
-                
+                await bot.send_message(group['telegram_id'], message_text)
                 success_count += 1
-                        
             except Exception as e:
-                print(f"❌ Error sending to group {group['telegram_id']}: {e}")
-                continue
-        
-        print(f"✅ Application sent to {success_count}/{len(groups)} groups")
-                
+                print(f"Error sending to group {group['telegram_id']}: {e}")
+
+        print(f"Application sent to {success_count}/{len(groups)} groups")
+
     except Exception as e:
-        print(f"❌ Error in send_application_to_groups: {e}")
+        print(f"Error in send_application_to_groups: {e}")

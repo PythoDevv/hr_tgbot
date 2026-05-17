@@ -38,39 +38,37 @@ async def download_excel(message: Message):
         
         # Define headers
         headers = [
-            "ID", "Telegram ID", "Ism Familya", "Tug'ilgan sana", "Kasb",
-            "Manzil", "Telefon", "Avtomobil", "Oldingi ish", "Ma'lumot",
-            "Sudlangan", "Oilali", "Kutilayotgan maosh", "Ariza sanasi"
+            "ID", "Telegram ID", "Ish o'rni", "Ism Familya", "Tug'ilgan sana",
+            "Manzil", "Tajriba", "Kutilayotgan maosh", "Avtomobil",
+            "Ishlash muddati", "Telefon", "Ariza sanasi"
         ]
-        
+
         # Style for headers
         header_font = Font(bold=True, color="FFFFFF")
         header_fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
         header_alignment = Alignment(horizontal="center", vertical="center")
-        
+
         # Write headers
         for col, header in enumerate(headers, 1):
             cell = ws.cell(row=1, column=col, value=header)
             cell.font = header_font
             cell.fill = header_fill
             cell.alignment = header_alignment
-        
+
         # Write data
         for row, app in enumerate(applications, 2):
             ws.cell(row=row, column=1, value=app['id'])
             ws.cell(row=row, column=2, value=app['telegram_id'])
-            ws.cell(row=row, column=3, value=app['full_name'])
-            ws.cell(row=row, column=4, value=app['birth_date'])
-            ws.cell(row=row, column=5, value=app['profession'])
+            ws.cell(row=row, column=3, value=app.get('desired_position') or "")
+            ws.cell(row=row, column=4, value=app['full_name'])
+            ws.cell(row=row, column=5, value=app['birth_date'])
             ws.cell(row=row, column=6, value=app['address'])
-            ws.cell(row=row, column=7, value=app['phone_number'])
-            ws.cell(row=row, column=8, value="Ha" if app['has_car'] else "Yo'q")
-            ws.cell(row=row, column=9, value=app['previous_work'] or "")
-            ws.cell(row=row, column=10, value=app['education'])
-            ws.cell(row=row, column=11, value="Ha" if app['has_conviction'] else "Yo'q")
-            ws.cell(row=row, column=12, value="Ha" if app['is_married'] else "Yo'q")
-            ws.cell(row=row, column=13, value=app['expected_salary'])
-            ws.cell(row=row, column=14, value=app['created_at'].strftime('%d.%m.%Y %H:%M'))
+            ws.cell(row=row, column=7, value=app.get('experience') or "")
+            ws.cell(row=row, column=8, value=app['expected_salary'])
+            ws.cell(row=row, column=9, value="Ha" if app['has_car'] else "Yo'q")
+            ws.cell(row=row, column=10, value=app.get('planned_duration') or "")
+            ws.cell(row=row, column=11, value=app['phone_number'])
+            ws.cell(row=row, column=12, value=app['created_at'].strftime('%d.%m.%Y %H:%M'))
         
         # Auto-adjust column widths
         for col in range(1, len(headers) + 1):
