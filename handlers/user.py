@@ -50,7 +50,7 @@ async def start_command(message: Message, state: FSMContext):
 
     await message.answer(
         "Assalomu alaykum, hurmatli nomzod!\n\n"
-        "Bizning <b>CERDUS MEBEL</b> jamoasiga qiziqish bildirganingiz uchun rahmat.\n\n"
+        "Bizning <b>Mahobat yog'och zinalari</b> jamoasiga qiziqish bildirganingiz uchun rahmat.\n\n"
         "Iltimos, quyidagi qisqa so'rovnomani diqqat bilan to'ldiring.\n\n"
         "Siz haqingizdagi ma'lumotlar bizga <b>sizga mos ish o'rnini taklif</b> qilishda yordam beradi.\n\n"
         "<b>Bot bergan savollarga javob bering.</b>\n"
@@ -64,21 +64,7 @@ async def start_command(message: Message, state: FSMContext):
 
 @router.message(F.text == "ℹ️ Ma'lumot")
 async def info_command(message: Message):
-    await message.answer(
-        "ℹ️ Bot haqida ma'lumot:\n\n"
-        "Bu bot orqali <b>CERDUS MEBEL</b> zavodigа ishga ariza berishingiz mumkin.\n"
-        "Ariza berish uchun quyidagi ma'lumotlar kerak bo'ladi:\n\n"
-        "• Ish o'rni (tanlash)\n"
-        "• Ism familiya\n"
-        "• Tug'ilgan sana\n"
-        "• Yashash manzili\n"
-        "• Sohada tajriba\n"
-        "• Kutilayotgan oylik maosh\n"
-        "• Shaxsiy avtomobil bor-yo'qligi\n"
-        "• Fabrikada ishlash muddati\n"
-        "• Telefon raqami\n\n"
-        "Ariza berish uchun '📝 Ishga ariza berish' tugmasini bosing."
-    )
+    await message.answer_photo(photo="Q", caption="Bizning korxona 2015 yilda tashkil topgan boʻlib shu kungacha millionlab mijozlarga sifatli zinapoyalar bilan koʻnglidan joy olishga ulgurgan.\n\nBizda asosan standart oʻlchamdagi va barcha turdagi zinalar ishlab chiqarish bilan shugʻullanib kelmoqda.\n\nKorxonamizda ishchilar qadriyatlari va insoniylik tarafdan hurmatda boʻladi. Ahil jamoa, pozitiv kollektiv, qulay sharoit, yuqori maosh va tizimli korxona sifatida koʻriladi.\n\nSiz oʻz ishingiz ustasi boʻlsangiz sizni jamoamizda koʻrishdan hursand bolamiz😊")
 
 
 # ── Start application ─────────────────────────────────────────────────────────
